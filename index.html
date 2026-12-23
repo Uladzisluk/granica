@@ -19,7 +19,11 @@ body{background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,Roboto,sans-s
 main{max-width:520px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px 200px}
 h1{font-size:26px;line-height:1.2}
 h2{font-size:19px;margin:36px 0 10px}
-.sub{color:var(--mute);margin:2px 0 20px}
+.dir{display:grid;grid-template-columns:minmax(0,1fr) 52px minmax(0,1fr);gap:8px;align-items:end;margin:14px 0 22px}
+.dir label{color:var(--mute);font-size:15px}
+.dir select{-webkit-appearance:none;appearance:none;display:block;width:100%;height:52px;margin-top:4px;padding:0 10px;font:600 17px system-ui,Roboto,sans-serif;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:12px;text-overflow:ellipsis}
+.dir select:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+.dir .sec{height:52px;padding:0;display:grid;place-items:center;color:var(--go)}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:48px}
 button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid var(--go);outline-offset:2px}
 ol{list-style:none;padding:0}
@@ -64,7 +68,8 @@ dialog .ok{background:var(--go);color:var(--on);border-color:var(--go)}
 </head>
 <body>
 <main>
-<h1>Граница</h1><p class="sub">Польша → Беларусь</p>
+<h1>Граница</h1>
+<div class="dir"><label>Откуда<select id="from" onchange="pick(0,this.value)"></select></label><button class="sec" onclick="swap()" aria-label="Поменять направление"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg></button><label>Куда<select id="to" onchange="pick(1,this.value)"></select></label></div>
 <p class="err" id="warn" hidden>Браузер не разрешает сохранять данные: после закрытия отметки пропадут.</p>
 <p class="note" id="off" role="status" style="margin-bottom:16px"></p>
 <ol id="route"></ol><div id="total"></div>
@@ -73,12 +78,18 @@ dialog .ok{background:var(--go);color:var(--on);border-color:var(--go)}
 <footer><div id="bar"></div></footer>
 <dialog id="dlg"></dialog>
 <script>
-const NAMES=['Заехали на польскую границу','Вышли с польской границы','Заехали на белорусскую границу','Выехали с белорусской границы'];
-const LEGS=['Польская граница','Между границами','Белорусская граница'];
+// Код: [название, основа прилагательного]
+const LAND={PL:['Польша','польск'],BY:['Беларусь','белорусск'],LT:['Литва','литовск'],LV:['Латвия','латвийск'],EE:['Эстония','эстонск'],UA:['Украина','украинск'],RU:['Россия','российск'],
+  AZ:['Азербайджан','азербайджанск'],AM:['Армения','армянск'],BG:['Болгария','болгарск'],HU:['Венгрия','венгерск'],GE:['Грузия','грузинск'],KZ:['Казахстан','казахстанск'],MD:['Молдова','молдавск'],NO:['Норвегия','норвежск'],RO:['Румыния','румынск'],RS:['Сербия','сербск'],SK:['Словакия','словацк'],TR:['Турция','турецк'],FI:['Финляндия','финск']};
+const names=r=>{const[a,b]=r.map(k=>LAND[k][1]);return[`Заехали на ${a}ую границу`,`Вышли с ${a}ой границы`,`Заехали на ${b}ую границу`,`Выехали с ${b}ой границы`]};
+const legs=r=>{const[a,b]=r.map(k=>LAND[k][1][0].toUpperCase()+LAND[k][1].slice(1)+'ая граница');return[a,'Между границами',b]};
+const way=r=>LAND[r[0]][0]+' → '+LAND[r[1]][0];
 const A=window.Android,KEY='granica',$=id=>document.getElementById(id);
-let db={cur:[],hist:[]};
+let db={r:['PL','BY'],cur:[],hist:[]};
 function load(){
   try{const s=A?A.load():localStorage.getItem(KEY);if(s)db=JSON.parse(s);
+    // поездки из первой версии: только Польша → Беларусь
+    db.r=db.r||['PL','BY'];db.hist=db.hist.map(h=>Array.isArray(h)?{r:['PL','BY'],m:h}:h);
     if(!A)localStorage.setItem(KEY,JSON.stringify(db))}
   catch(e){$('warn').hidden=false}
 }
@@ -99,11 +110,12 @@ const off=m=>{const a=Math.abs(m.o);return'UTC'+(m.o<0?'−':'+')+Math.floor(a/6
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const zone=m=>off(m)+(m.z?' · '+esc(m.z):'');
 function dur(a,b){const n=Math.max(0,Math.floor(b/6e4)-Math.floor(a/6e4)),h=Math.floor(n/60);return(h?h+' ч ':'')+n%60+' мин'}
-const text=c=>'Граница, Польша → Беларусь\n\n'+c.map((m,i)=>`${NAMES[i]}: ${day(m)} ${hm(m)} (${off(m)}${m.z?', '+m.z:''})`).join('\n')+
-  '\n\n'+LEGS.map((l,i)=>l+': '+dur(c[i].t,c[i+1].t)).join('\n')+'\nВсего: '+dur(c[0].t,c[3].t);
+const text=(c,r)=>'Граница, '+way(r)+'\n\n'+c.map((m,i)=>`${names(r)[i]}: ${day(m)} ${hm(m)} (${off(m)}${m.z?', '+m.z:''})`).join('\n')+
+  '\n\n'+legs(r).map((l,i)=>l+': '+dur(c[i].t,c[i+1].t)).join('\n')+'\nВсего: '+dur(c[0].t,c[3].t);
 
 function render(){
-  const c=db.cur,n=c.length,N=now();let h='';
+  const c=db.cur,n=c.length,N=now(),NAMES=names(db.r),LEGS=legs(db.r);let h='';
+  $('from').value=db.r[0];$('to').value=db.r[1];
   NAMES.forEach((name,i)=>{
     const m=c[i];
     h+=`<li class="stop ${m?'done':''} ${i<n-1||(i==n-1&&n<4)?'on':''} ${i==n?'next':''}"><p class="name">${name}</p>`+
@@ -111,7 +123,7 @@ function render(){
     if(i<3)h+=m?`<li class="leg on"><div>${LEGS[i]}: <b>${dur(m.t,c[i+1]?c[i+1].t:N.t)}</b>${c[i+1]?'':', идёт'}</div></li>`:'<li class="leg empty"></li>';
   });
   $('route').innerHTML=h;
-  $('total').innerHTML=n==4?`<div class="total">${LEGS.map((l,i)=>`<p><span>${l}</span><span>${dur(c[i].t,c[i+1].t)}</span></p>`).join('')}<p><span>Всего</span><span>${dur(c[0].t,c[3].t)}</span></p><div class="row"><button class="sec" onclick="share(db.cur)">Поделиться</button></div></div>`:n?'<p class="note" style="margin-top:20px">Нажмите на время, чтобы исправить его.</p>':'';
+  $('total').innerHTML=n==4?`<div class="total">${LEGS.map((l,i)=>`<p><span>${l}</span><span>${dur(c[i].t,c[i+1].t)}</span></p>`).join('')}<p><span>Всего</span><span>${dur(c[0].t,c[3].t)}</span></p><div class="row"><button class="sec" onclick="share(db.cur,db.r)">Поделиться</button></div></div>`:n?'<p class="note" style="margin-top:20px">Нажмите на время, чтобы исправить его.</p>':'';
   $('bar').innerHTML=(n<4?`<button class="main" onclick="mark(${n})">${NAMES[n]}<small id="clock"></small></button>`:
     `<button class="main" onclick="finish()">Сохранить поездку<small>и начать новую</small></button>`)+
     (n?`<button class="undo" onclick="undo()">Отменить последнюю отметку</button>`:'');
@@ -119,7 +131,7 @@ function render(){
 }
 function tick(N){const e=$('clock');if(e)e.textContent='Сейчас '+hm(N)+', '+off(N)}
 function hist(){
-  $('hist').innerHTML=db.hist.length?'<h2>Прошлые поездки</h2>'+db.hist.map((c,k)=>`<details><summary>${day(c[0])}, всего ${dur(c[0].t,c[3].t)}</summary><dl>${c.map((m,i)=>`<dt>${NAMES[i]}</dt><dd>${day(m)} <b>${hm(m)}</b><br>${off(m)}</dd>`).join('')}${LEGS.map((l,i)=>`<dt>${l}</dt><dd>${dur(c[i].t,c[i+1].t)}</dd>`).join('')}</dl><div class="row"><button class="sec" onclick="share(db.hist[${k}])">Поделиться</button><button class="sec" onclick="askDel(${k})">Удалить</button></div></details>`).join(''):'';
+  $('hist').innerHTML=db.hist.length?'<h2>Прошлые поездки</h2>'+db.hist.map(({m:c,r},k)=>`<details><summary>${way(r)}<br><span class="note">${day(c[0])}, всего ${dur(c[0].t,c[3].t)}</span></summary><dl>${c.map((m,i)=>`<dt>${names(r)[i]}</dt><dd>${day(m)} <b>${hm(m)}</b><br>${off(m)}</dd>`).join('')}${legs(r).map((l,i)=>`<dt>${l}</dt><dd>${dur(c[i].t,c[i+1].t)}</dd>`).join('')}</dl><div class="row"><button class="sec" onclick="share(db.hist[${k}].m,db.hist[${k}].r)">Поделиться</button><button class="sec" onclick="askDel(${k})">Удалить</button></div></details>`).join(''):'';
 }
 let last=-1e9;
 function mark(i){ // защита от случайного двойного нажатия
@@ -127,12 +139,17 @@ function mark(i){ // защита от случайного двойного н�
   last=performance.now();db.cur.push(now());save();render();
   if(navigator.vibrate)try{navigator.vibrate(40)}catch(e){}
 }
+function swap(){db.r=[db.r[1],db.r[0]];save();render()}
+function pick(i,v){ // та же страна с другой стороны — просто меняем местами
+  if(v===db.r[1-i])return swap();
+  db.r=i?[db.r[0],v]:[v,db.r[1]];save();render();
+}
 function undo(){
   const i=db.cur.length-1;
-  ask(`Удалить отметку «${NAMES[i]}» (${hm(db.cur[i])})?`,'Удалить',()=>{db.cur.length=i;save();render()});
+  ask(`Удалить отметку «${names(db.r)[i]}» (${hm(db.cur[i])})?`,'Удалить',()=>{db.cur.length=i;save();render()});
 }
-function finish(){if(performance.now()-last<1200)return;last=performance.now();db.hist.unshift(db.cur);db.cur=[];save();render();hist();scrollTo(0,0)}
-function askDel(k){ask('Удалить поездку за '+day(db.hist[k][0])+'?','Удалить',()=>{db.hist.splice(k,1);save();hist()})}
+function finish(){if(performance.now()-last<1200)return;last=performance.now();db.hist.unshift({r:db.r,m:db.cur});db.cur=[];save();render();hist();scrollTo(0,0)}
+function askDel(k){ask('Удалить поездку за '+day(db.hist[k].m[0])+'?','Удалить',()=>{db.hist.splice(k,1);save();hist()})}
 const D=$('dlg');
 function ask(q,ok,fn){
   D.innerHTML=`<p>${q}</p><div class="row"><button class="sec" onclick="D.close()">Не удалять</button><button class="sec ok" id="yes">${ok}</button></div>`;
@@ -140,7 +157,7 @@ function ask(q,ok,fn){
 }
 function edit(i){
   const m=db.cur[i];
-  D.innerHTML=`<label for="dt"><b>${NAMES[i]}</b><br><span class="note">Местное время, ${zone(m)}</span></label><input id="dt" type="datetime-local" value="${loc(m).toISOString().slice(0,16)}"><p class="err" id="er" role="alert"></p><div class="row"><button class="sec" onclick="D.close()">Отмена</button><button class="sec ok" id="yes">Сохранить</button></div>`;
+  D.innerHTML=`<label for="dt"><b>${names(db.r)[i]}</b><br><span class="note">Местное время, ${zone(m)}</span></label><input id="dt" type="datetime-local" value="${loc(m).toISOString().slice(0,16)}"><p class="err" id="er" role="alert"></p><div class="row"><button class="sec" onclick="D.close()">Отмена</button><button class="sec ok" id="yes">Сохранить</button></div>`;
   $('yes').onclick=()=>{
     const v=Date.parse($('dt').value+'Z'),t=v-m.o*6e4,c=db.cur,f=x=>Math.floor(x/6e4);
     if(isNaN(v))return $('er').textContent='Укажите дату и время.';
@@ -152,12 +169,13 @@ function edit(i){
   };
   D.showModal();
 }
-async function share(c){
-  const s=text(c);
+async function share(c,r){
+  const s=text(c,r);
   if(A)return A.share(s);
   if(navigator.share)try{return await navigator.share({text:s})}catch(e){if(e.name=='AbortError')return}
   D.innerHTML=`<p style="white-space:pre-line;user-select:text">${esc(s)}</p><div class="row"><button class="sec ok" onclick="D.close()">Закрыть</button></div>`;D.showModal();
 }
+$('from').innerHTML=$('to').innerHTML=Object.keys(LAND).map(k=>`<option value="${k}">${LAND[k][0]}</option>`).join('');
 load();render();hist();
 let min=0;
 function beat(){const N=now(),k=Math.floor(N.t/6e4)+'|'+N.o;if(k!==min){min=k;render()}}
@@ -166,7 +184,8 @@ const standalone=navigator.standalone||matchMedia('(display-mode:standalone)').m
 const say=s=>$('off').textContent=s;
 if('serviceWorker'in navigator){
   navigator.serviceWorker.register('sw.js').catch(()=>{});
-  if(!navigator.serviceWorker.controller)say('Готовлю работу без интернета…');
+  if(navigator.serviceWorker.controller)navigator.serviceWorker.addEventListener('controllerchange',()=>say('Загружено обновление. Закройте приложение и откройте снова.'));
+  else say('Готовлю работу без интернета…');
   navigator.serviceWorker.ready.then(()=>{
     if(!standalone)say('Чтобы установить: «Поделиться» → «На экран "Домой"». Затем один раз откройте с иконки при включённом интернете.');
     else if(!localStorage.offline){localStorage.offline=1;say('Готово: приложение работает без интернета.')}
