@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f1f4f2" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#101614" media="(prefers-color-scheme:dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Граница">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Граница</title>
+<style>
+:root{--bg:#f1f4f2;--card:#fff;--ink:#14201b;--mute:#586860;--line:#c9d3cd;--go:#0b6b47;--on:#fff;--soft:#dcebe3;--err:#a8321f}
+@media(prefers-color-scheme:dark){:root{--bg:#101614;--card:#1a2320;--ink:#ecf2ef;--mute:#9dada5;--line:#35433d;--go:#5fd0a0;--on:#06261a;--soft:#1d3a2f;--err:#ff9d88}}
+*{box-sizing:border-box;margin:0;touch-action:manipulation}
+body{background:var(--bg);color:var(--ink);font:17px/1.4 system-ui,Roboto,sans-serif;-webkit-tap-highlight-color:transparent;font-variant-numeric:tabular-nums}
+main{max-width:520px;margin:auto;padding:calc(20px + env(safe-area-inset-top)) 16px 200px}
+h1{font-size:26px;line-height:1.2}
+h2{font-size:19px;margin:36px 0 10px}
+.sub{color:var(--mute);margin:2px 0 20px}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:48px}
+button:focus-visible,summary:focus-visible,input:focus-visible{outline:3px solid var(--go);outline-offset:2px}
+ol{list-style:none;padding:0}
+.stop,.leg{position:relative;padding-left:34px}
+.stop::before{content:"";position:absolute;left:4px;top:7px;width:16px;height:16px;border-radius:50%;border:3px solid var(--line);background:var(--bg);z-index:1}
+.stop.done::before{background:var(--go);border-color:var(--go)}
+.stop.next::before{border-color:var(--go)}
+.stop:not(:last-child)::after,.leg::after{content:"";position:absolute;left:10px;top:12px;bottom:-12px;width:4px;background:var(--line)}
+.stop.done.on::after,.leg.on::after{background:var(--go)}
+.name{font-weight:600}
+.stop:not(.done) .name{color:var(--mute);font-weight:500}
+.stop.next .name{color:var(--ink);font-weight:600}
+.mark{display:flex;align-items:baseline;gap:12px;width:100%;text-align:left;padding:2px 0;flex-wrap:wrap}
+.mark b{font-size:34px;line-height:1.2;font-weight:700}
+.mark span{color:var(--mute);font-size:15px}
+.leg{padding-top:12px;padding-bottom:20px}
+.leg div{display:inline-block;background:var(--soft);border-radius:8px;padding:6px 12px;font-size:16px}
+.leg.empty{padding:14px}
+.total{background:var(--card);border-radius:14px;padding:16px;margin-top:24px}
+.total p{display:flex;justify-content:space-between;gap:16px;padding:4px 0}
+.total p:last-of-type{font-weight:700;font-size:20px}
+.row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.sec{border:2px solid var(--line);border-radius:12px;padding:8px 16px;font-weight:600;flex:1 1 auto}
+footer{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));z-index:2}
+footer>div{max-width:520px;margin:auto}
+.main{width:100%;background:var(--go);color:var(--on);border-radius:16px;padding:14px;min-height:84px;font-size:20px;font-weight:700;line-height:1.25}
+.main small{display:block;font-size:15px;font-weight:500;margin-top:4px}
+.main:active{transform:scale(.985)}
+.undo{display:block;margin:4px auto -6px;padding:0 16px;color:var(--mute);text-decoration:underline;text-underline-offset:3px}
+details{background:var(--card);border-radius:14px;margin-bottom:10px;padding:0 16px}
+summary{min-height:56px;padding:14px 0;cursor:pointer;font-weight:600}
+details dl{display:grid;grid-template-columns:1fr auto;gap:8px 14px;padding-bottom:4px;font-size:15px}
+details dt{color:var(--mute)}details dd{text-align:right;margin:0}
+details .row{padding-bottom:16px}
+dialog{margin:auto;border:0;border-radius:18px;background:var(--card);color:var(--ink);padding:20px;width:min(92vw,420px)}
+dialog::backdrop{background:#000a}
+dialog input{-webkit-appearance:none;appearance:none;min-width:0;font:inherit;font-size:19px;width:100%;min-height:52px;margin-top:12px;padding:8px 10px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+dialog .ok{background:var(--go);color:var(--on);border-color:var(--go)}
+.err{color:var(--err);margin-top:10px}
+.note{color:var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>Граница</h1><p class="sub">Польша → Беларусь</p>
+<p class="err" id="warn" hidden>Браузер не разрешает сохранять данные: после закрытия отметки пропадут.</p>
+<p class="note" id="off" role="status" style="margin-bottom:16px"></p>
+<ol id="route"></ol><div id="total"></div>
+<section id="hist"></section>
+</main>
+<footer><div id="bar"></div></footer>
+<dialog id="dlg"></dialog>
+<script>
+const NAMES=['Заехали на польскую границу','Вышли с польской границы','Заехали на белорусскую границу','Выехали с белорусской границы'];
+const LEGS=['Польская граница','Между границами','Белорусская граница'];
+const A=window.Android,KEY='granica',$=id=>document.getElementById(id);
+let db={cur:[],hist:[]};
+function load(){
+  try{const s=A?A.load():localStorage.getItem(KEY);if(s)db=JSON.parse(s);
+    if(!A)localStorage.setItem(KEY,JSON.stringify(db))}
+  catch(e){$('warn').hidden=false}
+}
+function save(){
+  try{const s=JSON.stringify(db);A?A.save(s):localStorage.setItem(KEY,s)}catch(e){$('warn').hidden=false}
+}
+// Отметка: t — момент времени (мс), o — смещение от UTC в минутах, z — имя пояса на телефоне
+function now(){
+  if(A)return JSON.parse(A.now());
+  const d=new Date();
+  return{t:+d,o:-d.getTimezoneOffset(),z:Intl.DateTimeFormat().resolvedOptions().timeZone||''};
+}
+const p2=n=>String(n).padStart(2,'0');
+const loc=m=>new Date(m.t+m.o*6e4);
+const hm=m=>{const d=loc(m);return p2(d.getUTCHours())+':'+p2(d.getUTCMinutes())};
+const day=m=>{const d=loc(m);return p2(d.getUTCDate())+'.'+p2(d.getUTCMonth()+1)+'.'+d.getUTCFullYear()};
+const off=m=>{const a=Math.abs(m.o);return'UTC'+(m.o<0?'−':'+')+Math.floor(a/60)+(a%60?':'+p2(a%60):'')};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const zone=m=>off(m)+(m.z?' · '+esc(m.z):'');
+function dur(a,b){const n=Math.max(0,Math.floor(b/6e4)-Math.floor(a/6e4)),h=Math.floor(n/60);return(h?h+' ч ':'')+n%60+' мин'}
+const text=c=>'Граница, Польша → Беларусь\n\n'+c.map((m,i)=>`${NAMES[i]}: ${day(m)} ${hm(m)} (${off(m)}${m.z?', '+m.z:''})`).join('\n')+
+  '\n\n'+LEGS.map((l,i)=>l+': '+dur(c[i].t,c[i+1].t)).join('\n')+'\nВсего: '+dur(c[0].t,c[3].t);
+
+function render(){
+  const c=db.cur,n=c.length,N=now();let h='';
+  NAMES.forEach((name,i)=>{
+    const m=c[i];
+    h+=`<li class="stop ${m?'done':''} ${i<n-1||(i==n-1&&n<4)?'on':''} ${i==n?'next':''}"><p class="name">${name}</p>`+
+      (m?`<button class="mark" onclick="edit(${i})" aria-label="${name}: ${hm(m)}, ${zone(m)}. Исправить время"><b>${hm(m)}</b><span>${day(m)}<br>${zone(m)}</span></button>`:'')+'</li>';
+    if(i<3)h+=m?`<li class="leg on"><div>${LEGS[i]}: <b>${dur(m.t,c[i+1]?c[i+1].t:N.t)}</b>${c[i+1]?'':', идёт'}</div></li>`:'<li class="leg empty"></li>';
+  });
+  $('route').innerHTML=h;
+  $('total').innerHTML=n==4?`<div class="total">${LEGS.map((l,i)=>`<p><span>${l}</span><span>${dur(c[i].t,c[i+1].t)}</span></p>`).join('')}<p><span>Всего</span><span>${dur(c[0].t,c[3].t)}</span></p><div class="row"><button class="sec" onclick="share(db.cur)">Поделиться</button></div></div>`:n?'<p class="note" style="margin-top:20px">Нажмите на время, чтобы исправить его.</p>':'';
+  $('bar').innerHTML=(n<4?`<button class="main" onclick="mark(${n})">${NAMES[n]}<small id="clock"></small></button>`:
+    `<button class="main" onclick="finish()">Сохранить поездку<small>и начать новую</small></button>`)+
+    (n?`<button class="undo" onclick="undo()">Отменить последнюю отметку</button>`:'');
+  tick(N);
+}
+function tick(N){const e=$('clock');if(e)e.textContent='Сейчас '+hm(N)+', '+off(N)}
+function hist(){
+  $('hist').innerHTML=db.hist.length?'<h2>Прошлые поездки</h2>'+db.hist.map((c,k)=>`<details><summary>${day(c[0])}, всего ${dur(c[0].t,c[3].t)}</summary><dl>${c.map((m,i)=>`<dt>${NAMES[i]}</dt><dd>${day(m)} <b>${hm(m)}</b><br>${off(m)}</dd>`).join('')}${LEGS.map((l,i)=>`<dt>${l}</dt><dd>${dur(c[i].t,c[i+1].t)}</dd>`).join('')}</dl><div class="row"><button class="sec" onclick="share(db.hist[${k}])">Поделиться</button><button class="sec" onclick="askDel(${k})">Удалить</button></div></details>`).join(''):'';
+}
+let last=-1e9;
+function mark(i){ // защита от случайного двойного нажатия
+  if(i!==db.cur.length||performance.now()-last<1200)return;
+  last=performance.now();db.cur.push(now());save();render();
+  if(navigator.vibrate)try{navigator.vibrate(40)}catch(e){}
+}
+function undo(){
+  const i=db.cur.length-1;
+  ask(`Удалить отметку «${NAMES[i]}» (${hm(db.cur[i])})?`,'Удалить',()=>{db.cur.length=i;save();render()});
+}
+function finish(){if(performance.now()-last<1200)return;last=performance.now();db.hist.unshift(db.cur);db.cur=[];save();render();hist();scrollTo(0,0)}
+function askDel(k){ask('Удалить поездку за '+day(db.hist[k][0])+'?','Удалить',()=>{db.hist.splice(k,1);save();hist()})}
+const D=$('dlg');
+function ask(q,ok,fn){
+  D.innerHTML=`<p>${q}</p><div class="row"><button class="sec" onclick="D.close()">Не удалять</button><button class="sec ok" id="yes">${ok}</button></div>`;
+  $('yes').onclick=()=>{D.close();fn()};D.showModal();
+}
+function edit(i){
+  const m=db.cur[i];
+  D.innerHTML=`<label for="dt"><b>${NAMES[i]}</b><br><span class="note">Местное время, ${zone(m)}</span></label><input id="dt" type="datetime-local" value="${loc(m).toISOString().slice(0,16)}"><p class="err" id="er" role="alert"></p><div class="row"><button class="sec" onclick="D.close()">Отмена</button><button class="sec ok" id="yes">Сохранить</button></div>`;
+  $('yes').onclick=()=>{
+    const v=Date.parse($('dt').value+'Z'),t=v-m.o*6e4,c=db.cur,f=x=>Math.floor(x/6e4);
+    if(isNaN(v))return $('er').textContent='Укажите дату и время.';
+    if(c[i-1]&&f(t)<f(c[i-1].t))return $('er').textContent='Это раньше предыдущей отметки.';
+    if(c[i+1]&&f(t)>f(c[i+1].t))return $('er').textContent='Это позже следующей отметки.';
+    if(t>now().t)return $('er').textContent='Это время ещё не наступило.';
+    if(f(t)!==f(m.t))m.t=t;
+    save();D.close();render();
+  };
+  D.showModal();
+}
+async function share(c){
+  const s=text(c);
+  if(A)return A.share(s);
+  if(navigator.share)try{return await navigator.share({text:s})}catch(e){if(e.name=='AbortError')return}
+  D.innerHTML=`<p style="white-space:pre-line;user-select:text">${esc(s)}</p><div class="row"><button class="sec ok" onclick="D.close()">Закрыть</button></div>`;D.showModal();
+}
+load();render();hist();
+let min=0;
+function beat(){const N=now(),k=Math.floor(N.t/6e4)+'|'+N.o;if(k!==min){min=k;render()}}
+setInterval(beat,1000);document.addEventListener('visibilitychange',beat);
+const standalone=navigator.standalone||matchMedia('(display-mode:standalone)').matches;
+const say=s=>$('off').textContent=s;
+if('serviceWorker'in navigator){
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if(!navigator.serviceWorker.controller)say('Готовлю работу без интернета…');
+  navigator.serviceWorker.ready.then(()=>{
+    if(!standalone)say('Чтобы установить: «Поделиться» → «На экран "Домой"». Затем один раз откройте с иконки при включённом интернете.');
+    else if(!localStorage.offline){localStorage.offline=1;say('Готово: приложение работает без интернета.')}
+    else say('');
+  });
+}
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+</script>
+</body>
+</html>
