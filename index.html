@@ -61,6 +61,15 @@ details .row{padding-bottom:16px}
 dialog{margin:auto;border:0;border-radius:18px;background:var(--card);color:var(--ink);padding:20px;width:min(92vw,420px)}
 dialog::backdrop{background:#000a}
 dialog input{-webkit-appearance:none;appearance:none;min-width:0;font:inherit;font-size:19px;width:100%;min-height:52px;margin-top:12px;padding:8px 10px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+.cnt{display:block;padding:0;text-align:left;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--go)}
+.kind{border:0;padding:0;margin-top:16px;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kind legend{margin-bottom:6px}
+.kind input{position:absolute;opacity:0;width:1px;height:1px;min-height:0;margin:0;padding:0}
+.kind label{position:relative}
+.kind span{display:grid;place-items:center;min-height:52px;border:2px solid var(--line);border-radius:12px;font-weight:600}
+.kind input:checked+span{border-color:var(--go);background:var(--soft)}
+.kind input:focus-visible+span{outline:3px solid var(--go);outline-offset:2px}
+dialog:has(#num){margin-top:8vh}
 dialog .ok{background:var(--go);color:var(--on);border-color:var(--go)}
 .err{color:var(--err);margin-top:10px}
 .note{color:var(--mute)}
@@ -83,6 +92,13 @@ const LAND={PL:['Польша','польск'],BY:['Беларусь','бело�
   AZ:['Азербайджан','азербайджанск'],AM:['Армения','армянск'],BG:['Болгария','болгарск'],HU:['Венгрия','венгерск'],GE:['Грузия','грузинск'],KZ:['Казахстан','казахстанск'],MD:['Молдова','молдавск'],NO:['Норвегия','норвежск'],RO:['Румыния','румынск'],RS:['Сербия','сербск'],SK:['Словакия','словацк'],TR:['Турция','турецк'],FI:['Финляндия','финск']};
 const names=r=>{const[a,b]=r.map(k=>LAND[k][1]);return[`Заехали на ${a}ую границу`,`Вышли с ${a}ой границы`,`Заехали на ${b}ую границу`,`Выехали с ${b}ой границы`]};
 const legs=r=>{const[a,b]=r.map(k=>LAND[k][1][0].toUpperCase()+LAND[k][1].slice(1)+'ая граница');return[a,'Между границами',b]};
+const QN='Встали в очередь';
+// Очередь необязательна и хранится отдельно: {t,o,z,k:'bus'|'car',n:число или нет}
+const KIND={bus:['автобус','автобуса','автобусов'],car:['машина','машины','машин']};
+const cnt=q=>{const a=q.n%10,b=q.n%100;return q.n+' '+KIND[q.k][a==1&&b!=11?0:a>1&&a<5&&(b<12||b>14)?1:2]};
+const has=q=>Number.isInteger(q.n);
+const steps=(c,r,q)=>[...(q?[['Очередь',dur(q.t,c[0].t)]]:[]),...legs(r).map((l,i)=>[l,dur(c[i].t,c[i+1].t)])];
+const all=(c,q)=>dur((q||c[0]).t,c[3].t);
 const way=r=>LAND[r[0]][0]+' → '+LAND[r[1]][0];
 const A=window.Android,KEY='granica',$=id=>document.getElementById(id);
 let db={r:['PL','BY'],cur:[],hist:[]};
@@ -110,28 +126,35 @@ const off=m=>{const a=Math.abs(m.o);return'UTC'+(m.o<0?'−':'+')+Math.floor(a/6
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const zone=m=>off(m)+(m.z?' · '+esc(m.z):'');
 function dur(a,b){const n=Math.max(0,Math.floor(b/6e4)-Math.floor(a/6e4)),h=Math.floor(n/60);return(h?h+' ч ':'')+n%60+' мин'}
-const text=(c,r)=>'Граница, '+way(r)+'\n\n'+c.map((m,i)=>`${names(r)[i]}: ${day(m)} ${hm(m)} (${off(m)}${m.z?', '+m.z:''})`).join('\n')+
-  '\n\n'+legs(r).map((l,i)=>l+': '+dur(c[i].t,c[i+1].t)).join('\n')+'\nВсего: '+dur(c[0].t,c[3].t);
+const text=(c,r,q)=>{
+  const f=(m,l)=>`${l}: ${day(m)} ${hm(m)} (${off(m)}${m.z?', '+m.z:''})`;
+  return'Граница, '+way(r)+'\n\n'+(q?f(q,QN)+'\n'+(has(q)?'Перед нами: '+cnt(q)+'\n':''):'')+c.map((m,i)=>f(m,names(r)[i])).join('\n')+
+    '\n\n'+steps(c,r,q).map(x=>x.join(': ')).join('\n')+'\nВсего: '+all(c,q);
+};
 
 function render(){
-  const c=db.cur,n=c.length,N=now(),NAMES=names(db.r),LEGS=legs(db.r);let h='';
+  const c=db.cur,q=db.q,n=c.length,N=now(),NAMES=names(db.r),LEGS=legs(db.r);let h='';
   $('from').value=db.r[0];$('to').value=db.r[1];
+  const time=(m,i,name)=>`<button class="mark" onclick="edit(${i})" aria-label="${name}: ${hm(m)}, ${zone(m)}. Исправить время"><b>${hm(m)}</b><span>${day(m)}<br>${zone(m)}</span></button>`;
+  const wait=!q&&!n; // ещё можно отметить очередь
+  if(q)h+=`<li class="stop done on"><p class="name">${QN}</p>${time(q,-1,QN)}<button class="cnt" onclick="count()">${has(q)?'Перед нами: <b>'+cnt(q)+'</b>':'Указать, сколько перед нами'}</button></li><li class="leg on"><div>Очередь: <b>${dur(q.t,(c[0]||N).t)}</b>${n?'':', идёт'}</div></li>`;
+  else if(wait)h+=`<li class="stop next"><p class="name">${QN}</p></li><li class="leg empty"></li>`;
   NAMES.forEach((name,i)=>{
     const m=c[i];
-    h+=`<li class="stop ${m?'done':''} ${i<n-1||(i==n-1&&n<4)?'on':''} ${i==n?'next':''}"><p class="name">${name}</p>`+
-      (m?`<button class="mark" onclick="edit(${i})" aria-label="${name}: ${hm(m)}, ${zone(m)}. Исправить время"><b>${hm(m)}</b><span>${day(m)}<br>${zone(m)}</span></button>`:'')+'</li>';
+    h+=`<li class="stop ${m?'done':''} ${i<n-1||(i==n-1&&n<4)?'on':''} ${i==n&&!wait?'next':''}"><p class="name">${name}</p>`+
+      (m?time(m,i,name):'')+'</li>';
     if(i<3)h+=m?`<li class="leg on"><div>${LEGS[i]}: <b>${dur(m.t,c[i+1]?c[i+1].t:N.t)}</b>${c[i+1]?'':', идёт'}</div></li>`:'<li class="leg empty"></li>';
   });
   $('route').innerHTML=h;
-  $('total').innerHTML=n==4?`<div class="total">${LEGS.map((l,i)=>`<p><span>${l}</span><span>${dur(c[i].t,c[i+1].t)}</span></p>`).join('')}<p><span>Всего</span><span>${dur(c[0].t,c[3].t)}</span></p><div class="row"><button class="sec" onclick="share(db.cur,db.r)">Поделиться</button></div></div>`:n?'<p class="note" style="margin-top:20px">Нажмите на время, чтобы исправить его.</p>':'';
-  $('bar').innerHTML=(n<4?`<button class="main" onclick="mark(${n})">${NAMES[n]}<small id="clock"></small></button>`:
+  $('total').innerHTML=n==4?`<div class="total">${steps(c,db.r,q).map(([l,v])=>`<p><span>${l}</span><span>${v}</span></p>`).join('')}<p><span>Всего</span><span>${all(c,q)}</span></p><div class="row"><button class="sec" onclick="share(db.cur,db.r,db.q)">Поделиться</button></div></div>`:n||q?'<p class="note" style="margin-top:20px">Нажмите на время, чтобы исправить его.</p>':'';
+  $('bar').innerHTML=(wait?`<button class="main" onclick="queue()">${QN}<small id="clock"></small></button><button class="undo" onclick="mark(0)">Без очереди, сразу на границу</button>`:n<4?`<button class="main" onclick="mark(${n})">${NAMES[n]}<small id="clock"></small></button>`:
     `<button class="main" onclick="finish()">Сохранить поездку<small>и начать новую</small></button>`)+
-    (n?`<button class="undo" onclick="undo()">Отменить последнюю отметку</button>`:'');
+    (n||q?`<button class="undo" onclick="undo()">Отменить последнюю отметку</button>`:'');
   tick(N);
 }
 function tick(N){const e=$('clock');if(e)e.textContent='Сейчас '+hm(N)+', '+off(N)}
 function hist(){
-  $('hist').innerHTML=db.hist.length?'<h2>Прошлые поездки</h2>'+db.hist.map(({m:c,r},k)=>`<details><summary>${way(r)}<br><span class="note">${day(c[0])}, всего ${dur(c[0].t,c[3].t)}</span></summary><dl>${c.map((m,i)=>`<dt>${names(r)[i]}</dt><dd>${day(m)} <b>${hm(m)}</b><br>${off(m)}</dd>`).join('')}${legs(r).map((l,i)=>`<dt>${l}</dt><dd>${dur(c[i].t,c[i+1].t)}</dd>`).join('')}</dl><div class="row"><button class="sec" onclick="share(db.hist[${k}].m,db.hist[${k}].r)">Поделиться</button><button class="sec" onclick="askDel(${k})">Удалить</button></div></details>`).join(''):'';
+  $('hist').innerHTML=db.hist.length?'<h2>Прошлые поездки</h2>'+db.hist.map(({m:c,r,q},k)=>`<details><summary>${way(r)}<br><span class="note">${day(q||c[0])}, всего ${all(c,q)}</span></summary><dl>${[...(q?[q]:[]),...c].map((m,i)=>`<dt>${q?i?names(r)[i-1]:QN:names(r)[i]}</dt><dd>${day(m)} <b>${hm(m)}</b><br>${off(m)}</dd>`).join('')}${q&&has(q)?`<dt>Перед нами</dt><dd>${cnt(q)}</dd>`:''}${steps(c,r,q).map(([l,v])=>`<dt>${l}</dt><dd>${v}</dd>`).join('')}</dl><div class="row"><button class="sec" onclick="share(db.hist[${k}].m,db.hist[${k}].r,db.hist[${k}].q)">Поделиться</button><button class="sec" onclick="askDel(${k})">Удалить</button></div></details>`).join(''):'';
 }
 let last=-1e9;
 function mark(i){ // защита от случайного двойного нажатия
@@ -139,38 +162,53 @@ function mark(i){ // защита от случайного двойного н�
   last=performance.now();db.cur.push(now());save();render();
   if(navigator.vibrate)try{navigator.vibrate(40)}catch(e){}
 }
+function queue(){ // время фиксируется сразу, число можно ввести потом
+  if(db.q||db.cur.length||performance.now()-last<1200)return;
+  last=performance.now();db.q={...now(),k:db.k||'bus'};save();render();count();
+}
+function count(){
+  const q=db.q;
+  D.innerHTML=`<form id="fm"><label for="num"><b>Сколько перед нами?</b></label><input id="num" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="Число" value="${has(q)?q.n:''}"><fieldset class="kind"><legend class="note">Кого считаем</legend>${[['bus','Автобусы'],['car','Машины']].map(([k,l])=>`<label><input type="radio" name="k" value="${k}" ${q.k==k?'checked':''}><span>${l}</span></label>`).join('')}</fieldset><p class="err" id="er" role="alert"></p><div class="row"><button type="button" class="sec" onclick="D.close()">Позже</button><button class="sec ok">Сохранить</button></div></form>`;
+  $('fm').onsubmit=e=>{
+    e.preventDefault();const v=$('num').value.trim();
+    if(v&&!/^\d+$/.test(v))return $('er').textContent='Введите число цифрами.';
+    if(v)q.n=+v;else delete q.n;
+    db.k=q.k=$('fm').elements.k.value;save();D.close();render();
+  };
+  D.showModal();
+}
 function swap(){db.r=[db.r[1],db.r[0]];save();render()}
 function pick(i,v){ // та же страна с другой стороны — просто меняем местами
   if(v===db.r[1-i])return swap();
   db.r=i?[db.r[0],v]:[v,db.r[1]];save();render();
 }
 function undo(){
-  const i=db.cur.length-1;
-  ask(`Удалить отметку «${names(db.r)[i]}» (${hm(db.cur[i])})?`,'Удалить',()=>{db.cur.length=i;save();render()});
+  const i=db.cur.length-1,m=i<0?db.q:db.cur[i];
+  ask(`Удалить отметку «${i<0?QN:names(db.r)[i]}» (${hm(m)})?`,'Удалить',()=>{if(i<0)delete db.q;else db.cur.length=i;save();render()});
 }
-function finish(){if(performance.now()-last<1200)return;last=performance.now();db.hist.unshift({r:db.r,m:db.cur});db.cur=[];save();render();hist();scrollTo(0,0)}
-function askDel(k){ask('Удалить поездку за '+day(db.hist[k].m[0])+'?','Удалить',()=>{db.hist.splice(k,1);save();hist()})}
+function finish(){if(performance.now()-last<1200)return;last=performance.now();db.hist.unshift({r:db.r,m:db.cur,q:db.q});delete db.q;db.cur=[];save();render();hist();scrollTo(0,0)}
+function askDel(k){ask('Удалить поездку за '+day(db.hist[k].q||db.hist[k].m[0])+'?','Удалить',()=>{db.hist.splice(k,1);save();hist()})}
 const D=$('dlg');
 function ask(q,ok,fn){
   D.innerHTML=`<p>${q}</p><div class="row"><button class="sec" onclick="D.close()">Не удалять</button><button class="sec ok" id="yes">${ok}</button></div>`;
   $('yes').onclick=()=>{D.close();fn()};D.showModal();
 }
 function edit(i){
-  const m=db.cur[i];
-  D.innerHTML=`<label for="dt"><b>${names(db.r)[i]}</b><br><span class="note">Местное время, ${zone(m)}</span></label><input id="dt" type="datetime-local" value="${loc(m).toISOString().slice(0,16)}"><p class="err" id="er" role="alert"></p><div class="row"><button class="sec" onclick="D.close()">Отмена</button><button class="sec ok" id="yes">Сохранить</button></div>`;
+  const c=db.cur,m=i<0?db.q:c[i],prev=i?c[i-1]:db.q,next=c[i+1];
+  D.innerHTML=`<label for="dt"><b>${i<0?QN:names(db.r)[i]}</b><br><span class="note">Местное время, ${zone(m)}</span></label><input id="dt" type="datetime-local" value="${loc(m).toISOString().slice(0,16)}"><p class="err" id="er" role="alert"></p><div class="row"><button class="sec" onclick="D.close()">Отмена</button><button class="sec ok" id="yes">Сохранить</button></div>`;
   $('yes').onclick=()=>{
-    const v=Date.parse($('dt').value+'Z'),t=v-m.o*6e4,c=db.cur,f=x=>Math.floor(x/6e4);
+    const v=Date.parse($('dt').value+'Z'),t=v-m.o*6e4,f=x=>Math.floor(x/6e4);
     if(isNaN(v))return $('er').textContent='Укажите дату и время.';
-    if(c[i-1]&&f(t)<f(c[i-1].t))return $('er').textContent='Это раньше предыдущей отметки.';
-    if(c[i+1]&&f(t)>f(c[i+1].t))return $('er').textContent='Это позже следующей отметки.';
+    if(i>=0&&prev&&f(t)<f(prev.t))return $('er').textContent='Это раньше предыдущей отметки.';
+    if(next&&f(t)>f(next.t))return $('er').textContent='Это позже следующей отметки.';
     if(t>now().t)return $('er').textContent='Это время ещё не наступило.';
     if(f(t)!==f(m.t))m.t=t;
     save();D.close();render();
   };
   D.showModal();
 }
-async function share(c,r){
-  const s=text(c,r);
+async function share(c,r,q){
+  const s=text(c,r,q);
   if(A)return A.share(s);
   if(navigator.share)try{return await navigator.share({text:s})}catch(e){if(e.name=='AbortError')return}
   D.innerHTML=`<p style="white-space:pre-line;user-select:text">${esc(s)}</p><div class="row"><button class="sec ok" onclick="D.close()">Закрыть</button></div>`;D.showModal();
